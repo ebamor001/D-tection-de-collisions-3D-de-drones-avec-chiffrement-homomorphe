@@ -230,7 +230,36 @@ ax.set_xticklabels([str(k) for k in K_vals])
 ax.legend(fontsize=8.5, framealpha=0.9)
 save(fig, "plot_latency_vs_steps.png")
 
-# ── Plot 4 : Confusion Matrix ──────────────────────────────────────────────────
+# ── Plot 4 : Scheme-switches vs Nombre de voisins N ──────────────────────────
+fig, ax = make_fig()
+style(ax, "Scheme-switches vs Nombre de voisins N",
+      "Nombre de segments voisins (N)", "Nombre de scheme-switches")
+
+if bench:
+    N_csv    = bench['N']
+    ss_b_csv = bench['ss_batch']
+    ss_nb_csv= bench['ss_nobatch']
+    ax.plot(N_csv, ss_b_csv,   color=C['batch'],   lw=2.5,
+            marker='o', ms=8, label="Avec batching  (O(1))")
+    ax.plot(N_csv, ss_nb_csv,  color=C['nobatch'], lw=2.5,
+            marker='^', ms=8, label=f"Sans batching  (O(N))")
+    ax.fill_between(N_csv, ss_b_csv, ss_nb_csv, alpha=0.08, color=C['gain'])
+    gain_max = ss_nb_csv[-1] / max(ss_b_csv[-1], 1)
+    ax.annotate(f"×{gain_max:.0f} SS de plus",
+                xy=(N_csv[-1], ss_nb_csv[-1]),
+                xytext=(N_csv[-2], ss_nb_csv[-1] * 0.75),
+                arrowprops=dict(arrowstyle="->", color='gray'),
+                fontsize=9, color='gray')
+else:
+    N_th = np.array([1, 2, 5, 10, 20, 50])
+    ax.plot(N_th, np.full(len(N_th), SS_BATCH), color=C['batch'],   lw=2.5,
+            marker='o', ms=8, label=f"Avec batching  ({SS_BATCH} SS)")
+    ax.plot(N_th, N_th * SS_PER_PAIR,           color=C['nobatch'], lw=2.5,
+            marker='^', ms=8, label=f"Sans batching  (N × {SS_PER_PAIR} SS)")
+ax.legend(fontsize=9.5, framealpha=0.9)
+save(fig, "plot_ss_vs_voisins.png")
+
+# ── Plot 5 : Confusion Matrix ──────────────────────────────────────────────────
 fig, ax = plt.subplots(figsize=(6, 5))
 fig.patch.set_facecolor(C['bg'])
 ax.set_facecolor(C['panel'])
@@ -280,5 +309,6 @@ print(f"""
     plot_latency_vs_drones.png
     plot_simd_batching.png
     plot_latency_vs_steps.png
+    plot_ss_vs_voisins.png
     plot_confusion_matrix.png
 {'='*58}""")
