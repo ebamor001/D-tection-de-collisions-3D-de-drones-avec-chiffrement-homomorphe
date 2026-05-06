@@ -393,11 +393,6 @@ CryptoEngine::CiphertextCKKS GeometryEngine::checkSegmentIntersection3DEncrypted
         engine->mult(nz, nz)
     );
 
-    // n2 = |d1 x d2|^2 >= 0 always, so near-zero = n2 <= tau needs only 1 SS
-    const double tauPar = 1e-6;
-    auto parallelBit = engine->compareLE(n2, engine->constLike(n2, tauPar));
-    auto notParallelBit = engine->eNot(parallelBit);
-    bootstrapCount += 1;
 
     // --- Test coplanarite ---
     auto wx = engine->sub(bx1, ax1);
@@ -409,9 +404,10 @@ CryptoEngine::CiphertextCKKS GeometryEngine::checkSegmentIntersection3DEncrypted
         engine->mult(wz, nz)
     );
 
-    // cop can be negative, but |cop| < tau <=> cop^2 < tau^2 needs only 1 SS
-    const double tauCop = 1e-6;
-    auto copOK = engine->isNearZeroSquared(cop, tauCop);
+    // Same wrap-around issue: cop=1000 → 1000*64=64000 > 32768 → wrong sign.
+    // Normalize to ~1 before comparison.
+    auto cop_norm = engine->mult(cop, engine->constLike(cop, 1.0 / 1000.0));
+    auto copOK = engine->isNearZeroSquared(cop_norm, 0.5);
     bootstrapCount += 1;
 
     // --- Helpers 2D sous chiffrement ---
@@ -457,8 +453,13 @@ CryptoEngine::CiphertextCKKS GeometryEngine::checkSegmentIntersection3DEncrypted
         auto o3 = encOrient2D(p2x, p2y, q2x, q2y, p1x, p1y);
         auto o4 = encOrient2D(p2x, p2y, q2x, q2y, q1x, q1y);
 
-        auto opp12 = engine->ltZero(engine->mult(o1, o2));
-        auto opp34 = engine->ltZero(engine->mult(o3, o4));
+        auto norm = engine->constLike(o1, 1.0 / 100000.0);
+
+        auto p12 = engine->mult(engine->mult(o1, o2), norm);
+        auto p34 = engine->mult(engine->mult(o3, o4), norm);
+
+        auto opp12 = engine->ltZero(p12);
+        auto opp34 = engine->ltZero(p34);
         bootstrapCount += 2;
 
         auto generalBit = engine->eAnd(opp12, opp34);
@@ -486,57 +487,88 @@ CryptoEngine::CiphertextCKKS GeometryEngine::checkSegmentIntersection3DEncrypted
 
         return engine->eOr(generalBit, anyCol);
     };
+        // --- Projection chiffrée optimisée : une seule intersection 2D ---
 
-    // --- Projection ---
-    // interDropZ (XY plane) is always needed: fast path uses it directly,
-    // full path uses it for both axis selection and the parallel case.
-    auto interDropZ = encIntersect2D(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2);
+    auto absnx = engine->mult(engine->mult(nx, nx), engine->constLike(nx, 1.0 / 10000.0));
+    auto absny = engine->mult(engine->mult(ny, ny), engine->constLike(ny, 1.0 / 10000.0));
+    auto absnz = engine->mult(engine->mult(nz, nz), engine->constLike(nz, 1.0 / 10000.0));
 
-    auto absnx = engine->mult(nx, nx);
-    auto absny = engine->mult(ny, ny);
-    auto absnz = engine->mult(nz, nz);
-
+    // dropX = |nx| >= |ny| ET |nx| >= |nz|
     auto dropX = engine->eAnd(
         engine->compareGE(absnx, absny),
         engine->compareGE(absnx, absnz)
     );
 
-    auto dropY = engine->eAnd(
-        engine->compareGE(absny, absnx),
-        engine->compareGE(absny, absnz)
-    );
+    // dropY = NON dropX ET |ny| >= |nz|
+    // évite les conflits si égalité
+    auto dropY_raw = engine->compareGE(absny, absnz);
+    auto dropY = engine->eAnd(engine->eNot(dropX), dropY_raw);
 
+    // dropZ = sinon
     auto dropZ = engine->eAnd(
         engine->eNot(dropX),
         engine->eNot(dropY)
     );
-    bootstrapCount += 6;
 
-    auto interDropX = encIntersect2D(ay1, az1, ay2, az2, by1, bz1, by2, bz2);
-    auto interDropY = encIntersect2D(ax1, az1, ax2, az2, bx1, bz1, bx2, bz2);
+    bootstrapCount += 3; // compareGE x3
 
-    CiphertextCKKS inter2D = engine->eOr(
-        engine->eOr(
-            engine->eAnd(dropX, interDropX),
-            engine->eAnd(dropY, interDropY)
-        ),
-        engine->eAnd(dropZ, interDropZ)
-    );
+    // Si dropX : projection YZ => a=y, b=z
+    // Si dropY : projection XZ => a=x, b=z
+    // Si dropZ : projection XY => a=x, b=y
 
-    auto nonParallelCase = engine->eAnd(
-        notParallelBit,
-        engine->eAnd(copOK, inter2D)
-    );
+    auto selectA = [&](const CiphertextCKKS& x,
+                       const CiphertextCKKS& y,
+                       const CiphertextCKKS& z) -> CiphertextCKKS
+    {
+        return engine->add(
+            engine->add(
+                engine->mult(dropX, y),
+                engine->mult(dropY, x)
+            ),
+            engine->mult(dropZ, x)
+        );
+    };
 
-    auto parallelCase = engine->eAnd(
-        parallelBit,
-        engine->eAnd(copOK, interDropZ)
+    auto selectB = [&](const CiphertextCKKS& x,
+                       const CiphertextCKKS& y,
+                       const CiphertextCKKS& z) -> CiphertextCKKS
+    {
+        return engine->add(
+            engine->add(
+                engine->mult(dropX, z),
+                engine->mult(dropY, z)
+            ),
+            engine->mult(dropZ, y)
+        );
+    };
+
+    auto p1a = selectA(ax1, ay1, az1);
+    auto p1b = selectB(ax1, ay1, az1);
+
+    auto q1a = selectA(ax2, ay2, az2);
+    auto q1b = selectB(ax2, ay2, az2);
+
+    auto p2a = selectA(bx1, by1, bz1);
+    auto p2b = selectB(bx1, by1, bz1);
+
+    auto q2a = selectA(bx2, by2, bz2);
+    auto q2b = selectB(bx2, by2, bz2);
+
+    // Une seule intersection 2D, sur la projection choisie sous chiffrement
+    auto inter2D = encIntersect2D(
+        p1a, p1b,
+        q1a, q1b,
+        p2a, p2b,
+        q2a, q2b
     );
 
     intersectionTests++;
+
     std::cout << "[geo] end encrypted 3D" << std::endl;
     std::cout << "[geo] scheme switches approx = " << bootstrapCount << std::endl;
-    return engine->eOr(nonParallelCase, parallelCase);
+
+    return engine->eAnd(copOK, inter2D);
+    
 }
 // Version batchee de checkSegmentIntersection3D.
 std::vector<double> GeometryEngine::batchCheckIntersection3D(

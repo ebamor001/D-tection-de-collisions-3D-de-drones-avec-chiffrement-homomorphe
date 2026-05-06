@@ -258,7 +258,7 @@ CryptoEngine::CiphertextCKKS CryptoEngine::compareGT(const CiphertextCKKS& a,
                                                      const CiphertextCKKS& b) {
     static int count = 0;
     count++;
-    std::cout << "[COUNT] compareGT = " << count << std::endl;
+    // std::cout << "[COUNT] compareGT = " << count << std::endl;
     if (count > 300) {
         throw std::runtime_error("Too many comparisons");
     }
@@ -371,7 +371,7 @@ CryptoEngine::CiphertextCKKS CryptoEngine::isNearZeroSquared(const CiphertextCKK
 CryptoEngine::CiphertextCKKS CryptoEngine::compareGreaterThanZero(const CiphertextCKKS& x) {
     static int count = 0;
     count++;
-    std::cout << "[COUNT] compareGreaterThanZero = " << count << std::endl;
+    // std::cout << "[COUNT] compareGreaterThanZero = " << count << std::endl;
     if (count > 300) {
         throw std::runtime_error("Too many comparisons");
     }

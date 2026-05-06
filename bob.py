@@ -26,17 +26,11 @@ BINARY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build", 
 STATE_FILE  = os.path.join(os.path.dirname(os.path.abspath(__file__)), "drone_state.json")
 ALICE_HOST  = "127.0.0.1"
 ALICE_PORT  = 9001
-
-ALICE_TRAJ = [
-    (0, 0, 30),
-    (10, 10, 30)
-]  # used only for visualisation
-
-BOB_TRAJ = [
-    (0, 50, 30),
-    (10, 40, 30)
-] 
-
+#collision
+ALICE_TRAJ = [(0, 50, 30), (6, 54, 30)]  # used only for visualisation
+BOB_TRAJ = [(0, 50, 30), (10, 40, 30)]
+#ALICE_TRAJ = [(0, 5, 10), (10, 5, 10)] 
+#BOB_TRAJ = [(5, 0, 20), (5, 10, 20)]
 def send_data(sock, data):
     sock.sendall(struct.pack(">I", len(data)) + data)
 

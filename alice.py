@@ -24,7 +24,8 @@ ALICE_PORT = 9001
 
 ALICE_TRAJ = [
     (0, 50, 30), (6, 54, 30)
-    ]
+] #collision
+#ALICE_TRAJ = [(0, 5, 10), (10, 5, 10)] 
 
 
 def send_data(sock, data):
