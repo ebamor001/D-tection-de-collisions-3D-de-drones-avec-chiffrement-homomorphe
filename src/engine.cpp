@@ -3,6 +3,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include "engine_serial.hpp"
 
 CryptoEngine::CryptoEngine() : initialized(false), switchingReady(false), pLWE_(0) {}
 
@@ -484,4 +485,98 @@ void CryptoEngine::printNoise(const CiphertextCKKS&, const std::string& label) c
     std::cout << "Noise measurement";
     if (!label.empty()) std::cout << " [" << label << "]";
     std::cout << ": [disabled]\n";
+}
+//ALICE /BOB
+void CryptoEngine::loadContextAB(
+    CryptoContextCKKS externalCC,
+    const PublicKey<DCRTPoly>& pk,
+    const PrivateKey<DCRTPoly>& sk,
+    uint32_t batchSize,
+    uint32_t switchValues)
+{
+    if (!externalCC)
+        throw std::runtime_error("loadContext: external context is null");
+
+    if (!pk)
+        throw std::runtime_error("loadContext: public key is null");
+
+    if (!sk)
+        throw std::runtime_error("loadContext: secret key is null");
+
+    cc = externalCC;
+    keys.publicKey = pk;
+    keys.secretKey = sk;
+
+    config.batchSize = batchSize;
+    config.switchValues = switchValues;
+
+    initialized = true;
+    switchingReady = false;
+    pLWE_ = 0;
+
+    std::cout << "CryptoEngine loaded with local context\n";
+}
+void CryptoEngine::loadPublicContextAB(
+    CryptoContextCKKS externalCC,
+    uint32_t batchSize,
+    uint32_t switchValues,
+    const std::string& btkData,
+    const PublicKey<DCRTPoly>& pk)
+{
+    if (!externalCC)
+        throw std::runtime_error("loadPublicContext: external context is null");
+
+    cc = externalCC;
+    keys.publicKey = pk;
+    keys.secretKey = nullptr;
+
+    config.batchSize = batchSize;
+    config.switchValues = switchValues;
+
+    if (config.logQ_ccLWE < 23)
+        config.logQ_ccLWE = 23;
+
+    initialized = true;
+
+    SchSwchParams swp;
+    swp.SetSecurityLevelCKKS(HEStd_NotSet);
+    swp.SetSecurityLevelFHEW(config.slBin);
+    swp.SetCtxtModSizeFHEWLargePrec(config.logQ_ccLWE);
+    swp.SetNumSlotsCKKS(config.switchValues);
+    swp.SetNumValues(config.switchValues);
+
+    cc->EvalSchemeSwitchingSetup(swp);
+    cc->EvalCKKStoFHEWPrecompute(static_cast<double>(config.scaleSign));
+
+    auto ccLWE = cc->GetBinCCForSchemeSwitch();
+    if (!ccLWE)
+        throw std::runtime_error("loadPublicContext: ccLWE null");
+
+    const uint32_t L = config.logQ_ccLWE;
+    auto modulusLWE = 1u << L;
+    auto beta = ccLWE->GetBeta().ConvertToInt();
+    auto pLWE = modulusLWE / (2u * beta);
+    pLWE_ = pLWE;
+
+    cc->EvalCompareSwitchPrecompute(pLWE, config.scaleSign);
+
+    if (!btkData.empty()) {
+        deserializeBTKeyIntoAB(ccLWE, btkData);
+        cc->SetBinCCForSchemeSwitch(ccLWE);
+        std::cout << "[CE] BTK loaded\n";
+    } else {
+        std::cerr << "[CE] Warning: no BTK data provided\n";
+    }
+
+    switchingReady = true;
+
+    std::cout << "CryptoEngine loaded with public context\n";
+}
+void CryptoEngine::loadRemoteContextAB(
+    CryptoContextCKKS externalCC,
+    const PublicKey<DCRTPoly>& pk,
+    uint32_t batchSize,
+    uint32_t switchValues)
+{
+    loadPublicContextAB(externalCC, batchSize, switchValues, "", pk);
 }

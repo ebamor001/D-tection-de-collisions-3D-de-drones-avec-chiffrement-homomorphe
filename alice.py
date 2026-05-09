@@ -1,276 +1,242 @@
 #!/usr/bin/env python3
 """
-alice.py — Drone Alice (serveur)  [version CORRIGÉE]
+alice.py — Drone Alice (serveur)
 
-Protocole corrigé :
-  1. Alice génère le contexte FHE + clés (pk, sk, emk)
-  2. Alice envoie contexte + pk + emk à Bob (sk reste LOCAL chez Alice)
-  3. Alice chiffre sa trajectoire avec sa pk → 6 ciphertexts
-  4. Alice envoie les 6 ct_alice à Bob
-  5. Bob chiffre sa trajectoire avec pk_alice, calcule detect_encrypted
-     → produit 10 ciphertexts de résultat ("_cop","_nx2", "_ny2", "_nz2","_p12_xy", "_p34_xy","_p12_xz", "_p34_xz","_p12_yz", "_p34_yz") SANS déchiffrer
-  6. Bob envoie les 5 ct_result à Alice
-  7. Alice appelle decrypt_result avec SA clé secrète → décision de collision
-
-CORRECTIONS APPORTÉES :
-  - Bug #1 : Alice déchiffre elle-même les résultats avec sa sk (Bob ne déchiffre plus)
-  - Bug #2 : Alice ne reçoit plus la position GPS de Bob en clair
-  - Bug #3 : Trajectoires avec z variable (descente/montée de Bob) pour la géométrie 3D
-
-Usage :
-  Terminal 1 : python3 alice.py
-  Terminal 2 : python3 bob.py
+Protocole corrige :
+- Alice attend Bob
+- Bob envoie ctx + pk  + emk + esk (cles de rotation)
+- Alice chiffre son segment avec pk_bob
+- Alice lance detect sur ct_alice et ct_bob
+- Alice renvoie le resultat chiffre a Bob
+- Alice ne dechiffre jamais
 """
 
-import socket, struct, subprocess, tempfile, os, json, time
+import socket
+import struct
+import subprocess
+import tempfile
+import os
+import json
+import time
 
 BINARY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build", "drone_fhe")
-STATE_FILE  = os.path.join(os.path.dirname(os.path.abspath(__file__)), "drone_state.json")
-ALICE_PORT  = 9001
+ALICE_PORT = 9001
 
 ALICE_TRAJ = [
-    (0, 0, 30),
-    (100, 100, 30)
-]
-BOB_TRAJ = [
-    (0, 100, 30),
-    (100, 0, 30)
-]
+    (0, 50, 30), (6, 54, 30)
+] #collision
+#ALICE_TRAJ = [(0, 5, 10), (10, 5, 10)] 
 
-RESULT_SUFFIXES = [
-    "_cop",
-    "_nx2", "_ny2", "_nz2",
 
-    "_p12_xy", "_p34_xy",
-    "_p12_xz", "_p34_xz",
-    "_p12_yz", "_p34_yz",
+def send_data(sock, data):
+    sock.sendall(struct.pack(">I", len(data)) + data)
 
-    "_o1_xy", "_o2_xy", "_o3_xy", "_o4_xy",
-    "_o1_xz", "_o2_xz", "_o3_xz", "_o4_xz",
-    "_o1_yz", "_o2_yz", "_o3_yz", "_o4_yz"
-]
+def recv_data(sock):
+    n = struct.unpack(">I", _exact(sock, 4))[0]
+    return _exact(sock, n)
 
-# ── Helpers socket ────────────────────────────────────────────────────────────
-def send_data(s, data):
-    # Envoyer la taille
-    s.sendall(struct.pack(">I", len(data)))
-    # Envoyer par chunks de 64KB pour eviter le buffer overflow
-    chunk = 65536
-    for i in range(0, len(data), chunk):
-        s.sendall(data[i:i+chunk])
-
-def recv_data(s):
-    n = struct.unpack(">I", _exact(s, 4))[0]
-    return _exact(s, n)
-
-def _exact(s, n):
+def _exact(sock, n):
     buf = b""
     while len(buf) < n:
-        c = s.recv(n - len(buf))
-        if not c: raise ConnectionError("Socket fermee")
-        buf += c
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("Socket fermee")
+        buf += chunk
     return buf
 
-# ── Helpers binaire ───────────────────────────────────────────────────────────
 def write_file(path, data):
-    with open(path, "wb") as f: f.write(data)
+    with open(path, "wb") as f:
+        f.write(data)
 
 def read_file(path):
-    with open(path, "rb") as f: return f.read()
+    with open(path, "rb") as f:
+        return f.read()
 
 def run(cmd, timeout=600):
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    if r.returncode != 0:
-        raise RuntimeError(r.stderr[:300])
-    return r.stdout
+    print("\n[Alice][RUN] " + " ".join(cmd), flush=True)
+
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+    print(f"[Alice][RC] {result.returncode}", flush=True)
+
+    if result.stdout:
+        print("\n[Alice][STDOUT]")
+        print(result.stdout, flush=True)
+
+    if result.stderr:
+        print("\n[Alice][STDERR]")
+        print(result.stderr, flush=True)
+
+    if result.returncode != 0:
+        print("[Alice] La commande a plante ici.", flush=True)
+        raise RuntimeError("Commande echouee")
+
+    return result.stdout
+
+def cpp_send(proc, cmd):
+    print(f"[Alice][C++ CMD] {cmd}", flush=True)
+    proc.stdin.write(cmd + "\n")
+    proc.stdin.flush()
+
+    while True:
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError("C++ server stopped unexpectedly")
+
+        line = line.strip()
+        print(f"[Alice][C++ OUT] {line}", flush=True)
+
+        if line.startswith("OK "):
+            return line
+
+        if line.startswith("ERR "):
+            raise RuntimeError(line)
 
 def pts_to_str(pts):
-    return "".join(f"({x},{y},{z})" for x,y,z in pts)
+    return "".join(f"({x},{y},{z})" for x, y, z in pts)
 
-def write_state(state):
-    with open(STATE_FILE, "w") as f:
-        json.dump(state, f)
-        
-
-# ── Main ──────────────────────────────────────────────────────────────────────
 def main():
     print("=" * 55)
     print("  ALICE — Drone 1 (port 9001)")
     print("=" * 55)
 
-    # Fichiers temporaires persistants pour le contexte
-    ctx_file = tempfile.NamedTemporaryFile(suffix="_ctx.bin",  delete=False).name
-    pk_file  = tempfile.NamedTemporaryFile(suffix="_pk.bin",   delete=False).name
-    emk_file = tempfile.NamedTemporaryFile(suffix="_emk.bin",  delete=False).name
-    esk_file = tempfile.NamedTemporaryFile(suffix="_esk.bin",  delete=False).name
-    sk_file  = tempfile.NamedTemporaryFile(suffix="_sk.bin",   delete=False).name
+    ctx_file = tempfile.NamedTemporaryFile(suffix="_ctx.bin", delete=False).name
+    pk_bob_file = tempfile.NamedTemporaryFile(suffix="_pk_bob.bin", delete=False).name
+    emk_bob_file = tempfile.NamedTemporaryFile(suffix="_emk_bob.bin", delete=False).name
+    esk_bob_file = tempfile.NamedTemporaryFile(suffix="_esk_bob.bin", delete=False).name
+    btk_bob_file = tempfile.NamedTemporaryFile(suffix="_btk_bob.bin", delete=False).name
+    swkfc_bob_file = tempfile.NamedTemporaryFile(suffix="_swkfc_bob.bin", delete=False).name
+    try:
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("", ALICE_PORT))
+        server.listen(1)
+        print(f"[Alice] En attente de Bob sur le port {ALICE_PORT}...")
 
-    # ── Etape 1 : Init FHE ────────────────────────────────────────────────────
-    print("[Alice] Generation du contexte FHE...")
-    run([BINARY_PATH, "--mode", "init",
-         "--ctx", ctx_file, "--pk", pk_file,
-         "--emk", emk_file, "--esk", esk_file, "--sk", sk_file])
-    print("[Alice] Contexte OK")
+        conn, addr = server.accept()
+        print(f"[Alice] Bob connecte depuis {addr}")
 
-    ctx_data = read_file(ctx_file)
-    pk_data  = read_file(pk_file)
-    emk_data = read_file(emk_file)
-    print(f"[Alice] Contexte : {len(ctx_data)/1024:.1f} KB | PK : {len(pk_data)/1024:.1f} KB")
-
-    # ── Etape 2 : Attendre Bob ─────────────────────────────────────────────────
-    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind(("", ALICE_PORT))
-    server.listen(1)
-    print(f"[Alice] En attente de Bob sur le port {ALICE_PORT}...")
-
-    conn, addr = server.accept()
-    print(f"[Alice] Bob connecte depuis {addr}")
-
-    # ── Etape 3 : Envoyer contexte + clé publique + emk à Bob ────────────────
-    # CORRECTION : on n'envoie PAS esk (eval sum keys) — inutile pour detect_encrypted
-    # La clé secrète sk_file reste STRICTEMENT locale chez Alice
-    print("[Alice] Envoi du contexte et de la clé publique à Bob...")
-    send_data(conn, ctx_data)
-    send_data(conn, pk_data)
-    send_data(conn, emk_data)
-    print("[Alice] Envoyé (sk non transmise)")
-
-    # ── Etat initial ──────────────────────────────────────────────────────────
-    state = {
-        "alice": {"pos": list(ALICE_TRAJ[0]), "seg": 0, "total": len(ALICE_TRAJ)-1},
-        "bob":   {"pos": list(BOB_TRAJ[0]),   "seg": 0, "total": len(BOB_TRAJ)-1},
-        "collision": False, "collision_msg": "",
-        "fhe_running": False, "fhe_time_ms": 0,
-        "scheme_switches": 0, "finished": False,
-        "traj_alice": list(ALICE_TRAJ),
-        "traj_bob":   list(BOB_TRAJ),
-    }
-    write_state(state)
-
-    # ── Boucle simulation ─────────────────────────────────────────────────────
-    n = len(ALICE_TRAJ) - 1
-    for seg in range(1, n + 1):
-
-        print(f"\n[Alice] === Segment {seg}/{n} ===")
-
-        # Mettre a jour position
-        state["alice"]["pos"] = list(ALICE_TRAJ[seg])
-        state["alice"]["seg"] = seg
-        state["fhe_running"]  = True
-        state["collision"]    = False
-        state["collision_msg"]= ""
-        write_state(state)
-
-        # ── Chiffrer le segment d'Alice (6 ciphertexts, 1 coord par ct) ──────
-        f_alice_path = tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False).name
-        f_alice_ct   = tempfile.NamedTemporaryFile(suffix='_ct_alice', delete=False).name
-        seg_alice = [ALICE_TRAJ[seg-1], ALICE_TRAJ[seg]]
-        with open(f_alice_path, 'w') as f:
-            f.write(pts_to_str(seg_alice) + "\n")
-
-        run([BINARY_PATH, "--mode", "encrypt",
-             "--ctx", ctx_file, "--pk", pk_file,
-             "--path", f_alice_path, "--out", f_alice_ct])
-
-        # Lire les 6 fichiers generes
-        suffixes = ["_p1x","_p1y","_p1z","_q1x","_q1y","_q1z"]
-        alice_cts = {}
-        for s in suffixes:
-            fname = f_alice_ct + s + ".bin"
-            alice_cts[s] = read_file(fname)
-        print(f"[Alice] 6 ciphertexts generes ({len(alice_cts['_p1x'])/1024:.1f} KB chacun)")
-
-        # Sauvegarder le ciphertext du segment 1 pour les scripts de demo securite
-        if seg == 1:
-            import shutil
-            demo_dir = os.path.dirname(os.path.abspath(__file__))
-            for s in suffixes:
-                shutil.copy(f_alice_ct + s + ".bin",
-                            os.path.join(demo_dir, "demo_ct_alice" + s + ".bin"))
-            write_file(os.path.join(demo_dir, "demo_ctx.bin"),  ctx_data)
-            write_file(os.path.join(demo_dir, "demo_pk.bin"),   pk_data)
-            write_file(os.path.join(demo_dir, "demo_emk.bin"),  emk_data)
-            # CORRECTION : demo_esk.bin supprimé (esk n'est plus utilisé dans le protocole)
-            shutil.copy(f_alice_ct + "_p1x.bin",
-                        os.path.join(demo_dir, "demo_ct_alice.bin"))
-            print("[Alice] Ciphertexts sauvegardes -> demo_ct_alice*.bin")
-
-        # ── Envoyer signal + 6 ciphertexts à Bob ─────────────────────────────
-        send_data(conn, str(seg).encode())
-        for s in suffixes:
-            send_data(conn, alice_cts[s])
-        print(f"[Alice] 6 ct_alice envoyés à Bob")
-
-        # ── CORRECTION BUG #1 : Recevoir les 22 ciphertexts de résultat de Bob ──
-        # Bob envoie les résultats CHIFFRÉS — Alice les déchiffre avec sa sk
-        # (plus de JSON en clair avec position GPS de Bob)
-        _ = recv_data(conn)   # signal de segment de Bob (ignoré, on connaît le nôtre)
-        f_ct_res = tempfile.NamedTemporaryFile(suffix="_ct_result", delete=False).name
-        for s in RESULT_SUFFIXES:
-            data = recv_data(conn)
-            write_file(f_ct_res + s + ".bin", data)
-        print(f"[Alice] 22 ciphertexts de résultat reçus de Bob")
-
-        # Déchiffrement + scheme switching côté Alice avec ses propres clés
-        t0 = time.time()
-        out = run([BINARY_PATH, "--mode", "decrypt_with_ss",
-                   "--ctx", ctx_file, "--sk", sk_file,
-                   "--pk",  pk_file,  "--emk", emk_file,
-                   "--ct",  f_ct_res])
-        ms = (time.time() - t0) * 1000
-
-        collision = False
-# Alice récupère le booléen ET le nombre de SS
-        ss_count = 0  # Valeur par défaut
+        cpp_proc = None
         try:
-            for line in out.splitlines():
-                if line.startswith("JSON_RESULT:"):
-                    d = json.loads(line[len("JSON_RESULT:"):])
-                    collision = d.get("collision", False)
-                    ss_count = d.get("scheme_switches", 0) # Extraction du compteur C++
-                    break
-        except Exception as e:
-            print(f"[Alice] Erreur parsing : {e}")
+            print("[Alice] Reception de ctx + pk_bob + emk_bob + esk_bob + btk_bob + swkfc_bob...")
+            ctx_data = recv_data(conn)
+            pk_bob_data = recv_data(conn)
+            emk_bob_data = recv_data(conn)
+            esk_bob_data = recv_data(conn)
+            btk_bob_data = recv_data(conn)
+            swkfc_bob_data = recv_data(conn)
 
-        print(f"[Alice] Décision : {'COLLISION' if collision else 'LIBRE'} ({ms:.0f} ms)")
+            write_file(ctx_file, ctx_data)
+            write_file(pk_bob_file, pk_bob_data)
+            write_file(emk_bob_file, emk_bob_data)
+            write_file(esk_bob_file, esk_bob_data)
+            write_file(btk_bob_file, btk_bob_data)
+            write_file(swkfc_bob_file, swkfc_bob_data)
 
-        # CORRECTION BUG #2 : La position de Bob n'est plus reçue en clair
-        # On met à jour l'état visuel avec la trajectoire connue (côté Alice)
-        state["bob"]["pos"] = list(BOB_TRAJ[seg])
-        state["bob"]["seg"] = seg
-        state["collision"]      = collision
-        state["fhe_running"]    = False
-        state["fhe_time_ms"]    = round(ms, 1)
-        state["scheme_switches"]= ss_count  # <-- On injecte la vraie valeur
-        if collision:
-            state["collision_msg"] = \
-                f"COLLISION seg {seg} — Alice ({ALICE_TRAJ[seg]}) x Bob ({BOB_TRAJ[seg]}) — CHANGER ALTITUDE"
-        write_state(state)
 
-        # Nettoyage fichiers temporaires du segment
-        for s in suffixes:
-            try: os.unlink(f_alice_ct + s + ".bin")
-            except: pass
-        for s in RESULT_SUFFIXES:
-            try: os.unlink(f_ct_res + s + ".bin")
-            except: pass
-        for f in [f_alice_path]:
-            try: os.unlink(f)
-            except: pass
+            cpp_proc = subprocess.Popen(
+                [BINARY_PATH, "--mode", "server", "--role", "alice"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1
+            )
 
-        time.sleep(0.5)
+            cpp_send(
+                cpp_proc,
+                f"LOAD_REMOTE {ctx_file} {pk_bob_file} {emk_bob_file} {esk_bob_file} {btk_bob_file} {swkfc_bob_file}"
+            )
 
-    # Fin
-    state["finished"] = True
-    write_state(state)
-    print("\n[Alice] Simulation terminee.")
+            print(f"[Alice] Contexte recu : {len(ctx_data)/1024:.1f} KB")
+            print(f"[Alice] PK Bob       : {len(pk_bob_data)/1024:.1f} KB")
 
-    conn.close()
-    server.close()
-    for f in [ctx_file, pk_file, emk_file, sk_file]:
-        try: os.unlink(f)
-        except: pass
+            total_fhe_ms = 0.0
+
+            n = len(ALICE_TRAJ) - 1
+            for seg in range(1, n + 1):
+                print(f"\n[Alice] === Segment {seg}/{n} ===")
+
+                seg_alice = [ALICE_TRAJ[seg - 1], ALICE_TRAJ[seg]]
+
+                f_alice_path = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False).name
+                f_alice_ct = tempfile.NamedTemporaryFile(suffix="_ct_alice.bin", delete=False).name
+                f_bob_ct = tempfile.NamedTemporaryFile(suffix="_ct_bob.bin", delete=False).name
+                f_result_ct = tempfile.NamedTemporaryFile(suffix="_ct_result.bin", delete=False).name
+
+                try:
+                    with open(f_alice_path, "w") as f:
+                        f.write(pts_to_str(seg_alice) + "\n")
+
+                    print("[Alice] Chiffrement du segment d'Alice avec pk_bob...", flush=True)
+                    t_enc = time.time()
+                    cpp_send(cpp_proc, f"ENCRYPT_PATH {f_alice_path} {f_alice_ct}")
+                    ms_enc = (time.time() - t_enc) * 1000.0
+                    send_data(conn, str(seg).encode())
+
+                    bob_ct_data = recv_data(conn)
+                    write_file(f_bob_ct, bob_ct_data)
+                    print(f"[Alice] Ciphertext Bob recu : {len(bob_ct_data)/1024:.1f} KB")
+
+                    print("[Alice] Calcul FHE (DETECT_PATH)...", flush=True)
+                    t_det = time.time()
+
+                    out = cpp_send(
+                        cpp_proc,
+                        f"DETECT_PATH {f_alice_ct} {f_bob_ct} {f_result_ct}"
+                    )
+
+                    ms_det = (time.time() - t_det) * 1000.0
+                    ms = ms_enc + ms_det
+                    total_fhe_ms += ms
+
+                    ss = 0
+                    if "scheme_switches=" in out:
+                        ss = int(out.split("scheme_switches=")[1].split()[0])
+                    result_ct_data = read_file(f_result_ct)
+
+                    fhe_meta = json.dumps({
+                        "fhe_time_ms": round(ms, 1),
+                        "fhe_enc_ms": round(ms_enc, 1),
+                        "fhe_det_ms": round(ms_det, 1),
+                        "scheme_switches": ss
+                    }).encode()
+                    send_data(conn, result_ct_data)
+                    send_data(conn, fhe_meta)
+
+                    print(f"[Alice] Segment {seg}: encrypt={ms_enc:.0f} ms, detect={ms_det:.0f} ms, total={ms:.0f} ms ({ss} SS)")
+
+                finally:
+                    for path in [f_alice_path, f_alice_ct, f_bob_ct, f_result_ct]:
+                        try:
+                            os.unlink(path)
+                        except OSError:
+                            pass
+
+                time.sleep(0.5)
+
+            print(f"\n[Alice] Temps FHE total (encrypt + detect, tous segments) : {total_fhe_ms:.0f} ms ({total_fhe_ms/1000:.2f} s)")
+            print("\n[Alice] Simulation terminee.")
+
+        finally:
+            if cpp_proc is not None:
+                try:
+                    cpp_send(cpp_proc, "QUIT")
+                    cpp_proc.wait(timeout=5)
+                except Exception:
+                    cpp_proc.kill()
+            conn.close()
+            server.close()
+
+
+    finally:
+        
+        for path in [ctx_file, pk_bob_file, emk_bob_file, esk_bob_file, btk_bob_file, swkfc_bob_file]:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            
 
 if __name__ == "__main__":
     main()

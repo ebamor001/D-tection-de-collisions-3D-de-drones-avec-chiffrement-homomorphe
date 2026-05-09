@@ -790,6 +790,283 @@ CryptoEngine::CiphertextCKKS GeometryEngine::checkSegmentIntersection3DEncrypted
 
     return engine->eAnd(copOK, inter2D);
 }
+// =====  Version full encrypted : Alice Bob =====
+//Helpers 
+static Plaintext makeSlotMaskPlain(
+    const CryptoContext<DCRTPoly>& cc,
+    uint32_t slotCount,
+    uint32_t slotIndex)
+{
+    std::vector<double> mask(slotCount, 0.0);
+    if (slotIndex < slotCount)
+        mask[slotIndex] = 1.0;
+
+    return cc->MakeCKKSPackedPlaintext(mask);
+}
+
+static CryptoEngine::CiphertextCKKS keepOnlySlot(
+    CryptoEngine* engine,
+    const CryptoEngine::CiphertextCKKS& ct,
+    uint32_t slotIndex)
+{
+    auto cc = engine->getCKKSContext();
+    auto ptMask = makeSlotMaskPlain(cc, engine->getSlotCount(), slotIndex);
+    return cc->EvalMult(ct, ptMask);
+}
+
+static CryptoEngine::CiphertextCKKS keepSlot0(
+    CryptoEngine* engine,
+    const CryptoEngine::CiphertextCKKS& ct)
+{
+    return keepOnlySlot(engine, ct, 0);
+}
+
+static CryptoEngine::CiphertextCKKS extractSlotTo0(
+    CryptoEngine* engine,
+    const CryptoEngine::CiphertextCKKS& ct,
+    uint32_t slotIndex)
+{
+    auto cc = engine->getCKKSContext();
+
+    auto rotated = (slotIndex == 0)
+        ? ct
+        : cc->EvalRotate(ct, -static_cast<int32_t>(slotIndex));
+
+    return keepSlot0(engine, rotated);
+}
+//principle function
+CryptoEngine::CiphertextCKKS GeometryEngine::checkSegmentIntersection3DEncryptedAB(
+    const CiphertextCKKS &ctAlice,
+    const CiphertextCKKS &ctBob)
+{
+    std::cout << "[geo] start encrypted 3D" << std::endl;
+
+    // --- Extraire les 6 coords de chaque segment vers le slot 0 ---
+    auto ax1 = extractSlotTo0(engine, ctAlice, 0);
+    auto ay1 = extractSlotTo0(engine, ctAlice, 1);
+    auto az1 = extractSlotTo0(engine, ctAlice, 2);
+    auto ax2 = extractSlotTo0(engine, ctAlice, 3);
+    auto ay2 = extractSlotTo0(engine, ctAlice, 4);
+    auto az2 = extractSlotTo0(engine, ctAlice, 5);
+
+    auto bx1 = extractSlotTo0(engine, ctBob, 0);
+    auto by1 = extractSlotTo0(engine, ctBob, 1);
+    auto bz1 = extractSlotTo0(engine, ctBob, 2);
+    auto bx2 = extractSlotTo0(engine, ctBob, 3);
+    auto by2 = extractSlotTo0(engine, ctBob, 4);
+    auto bz2 = extractSlotTo0(engine, ctBob, 5);
+
+    // --- Directions 3D ---
+    auto d1x = engine->sub(ax2, ax1);
+    auto d1y = engine->sub(ay2, ay1);
+    auto d1z = engine->sub(az2, az1);
+
+    auto d2x = engine->sub(bx2, bx1);
+    auto d2y = engine->sub(by2, by1);
+    auto d2z = engine->sub(bz2, bz1);
+
+    // --- Normale n = d1 x d2 ---
+    auto nx = engine->sub(engine->mult(d1y, d2z), engine->mult(d1z, d2y));
+    auto ny = engine->sub(engine->mult(d1z, d2x), engine->mult(d1x, d2z));
+    auto nz = engine->sub(engine->mult(d1x, d2y), engine->mult(d1y, d2x));
+
+    auto n2 = engine->add(
+        engine->add(engine->mult(nx, nx), engine->mult(ny, ny)),
+        engine->mult(nz, nz)
+    );
+
+
+    // --- Test coplanarite ---
+    auto wx = engine->sub(bx1, ax1);
+    auto wy = engine->sub(by1, ay1);
+    auto wz = engine->sub(bz1, az1);
+
+    auto cop = engine->add(
+        engine->add(engine->mult(wx, nx), engine->mult(wy, ny)),
+        engine->mult(wz, nz)
+    );
+
+    // Same wrap-around issue: cop=1000 → 1000*64=64000 > 32768 → wrong sign.
+    // Normalize to ~1 before comparison.
+    auto cop_norm = engine->mult(cop, engine->constLike(cop, 1.0 / 1000.0));
+    auto copOK = engine->isNearZeroSquared(cop_norm, 0.5);
+    bootstrapCount += 1;
+
+    // --- Helpers 2D sous chiffrement ---
+    auto encOrient2D = [&](const CiphertextCKKS& px, const CiphertextCKKS& py,
+                           const CiphertextCKKS& qx, const CiphertextCKKS& qy,
+                           const CiphertextCKKS& rx, const CiphertextCKKS& ry) -> CiphertextCKKS
+    {
+        auto dy1 = engine->sub(qy, py);
+        auto dx2 = engine->sub(rx, qx);
+        auto dx1 = engine->sub(qx, px);
+        auto dy2 = engine->sub(ry, qy);
+
+        return engine->sub(
+            engine->mult(dy1, dx2),
+            engine->mult(dx1, dy2)
+        );
+    };
+
+    auto encOnSegment2D = [&](const CiphertextCKKS& px, const CiphertextCKKS& py,
+                              const CiphertextCKKS& qx, const CiphertextCKKS& qy,
+                              const CiphertextCKKS& rx, const CiphertextCKKS& ry) -> CiphertextCKKS
+    {
+        auto bx = engine->mult(engine->sub(qx, px), engine->sub(qx, rx));
+        auto by = engine->mult(engine->sub(qy, py), engine->sub(qy, ry));
+
+        auto epsx = engine->constLike(bx, 1e-6);
+        auto epsy = engine->constLike(by, 1e-6);
+
+        auto inX = engine->compareLE(bx, epsx);
+        auto inY = engine->compareLE(by, epsy);
+        bootstrapCount += 2;
+
+        return engine->eAnd(inX, inY);
+    };
+
+    auto encIntersect2D = [&](const CiphertextCKKS& p1x, const CiphertextCKKS& p1y,
+                              const CiphertextCKKS& q1x, const CiphertextCKKS& q1y,
+                              const CiphertextCKKS& p2x, const CiphertextCKKS& p2y,
+                              const CiphertextCKKS& q2x, const CiphertextCKKS& q2y) -> CiphertextCKKS
+    {
+        auto o1 = encOrient2D(p1x, p1y, q1x, q1y, p2x, p2y);
+        auto o2 = encOrient2D(p1x, p1y, q1x, q1y, q2x, q2y);
+        auto o3 = encOrient2D(p2x, p2y, q2x, q2y, p1x, p1y);
+        auto o4 = encOrient2D(p2x, p2y, q2x, q2y, q1x, q1y);
+
+        auto norm = engine->constLike(o1, 1.0 / 100000.0);
+
+        auto p12 = engine->mult(engine->mult(o1, o2), norm);
+        auto p34 = engine->mult(engine->mult(o3, o4), norm);
+
+        auto opp12 = engine->ltZero(p12);
+        auto opp34 = engine->ltZero(p34);
+        bootstrapCount += 2;
+
+        auto generalBit = engine->eAnd(opp12, opp34);
+
+        auto z1 = engine->isNearZeroSquared(o1, 1e-6);
+        auto z2 = engine->isNearZeroSquared(o2, 1e-6);
+        auto z3 = engine->isNearZeroSquared(o3, 1e-6);
+        auto z4 = engine->isNearZeroSquared(o4, 1e-6);
+        bootstrapCount += 4;
+
+        auto on1 = encOnSegment2D(p1x, p1y, p2x, p2y, q1x, q1y);
+        auto on2 = encOnSegment2D(p1x, p1y, q2x, q2y, q1x, q1y);
+        auto on3 = encOnSegment2D(p2x, p2y, p1x, p1y, q2x, q2y);
+        auto on4 = encOnSegment2D(p2x, p2y, q1x, q1y, q2x, q2y);
+
+        auto c1 = engine->eAnd(z1, on1);
+        auto c2 = engine->eAnd(z2, on2);
+        auto c3 = engine->eAnd(z3, on3);
+        auto c4 = engine->eAnd(z4, on4);
+
+        auto anyCol = engine->eOr(
+            engine->eOr(c1, c2),
+            engine->eOr(c3, c4)
+        );
+
+        return engine->eOr(generalBit, anyCol);
+    };
+        // --- Projection chiffrée optimisée : une seule intersection 2D ---
+
+    auto absnx = engine->mult(engine->mult(nx, nx), engine->constLike(nx, 1.0 / 10000.0));
+    auto absny = engine->mult(engine->mult(ny, ny), engine->constLike(ny, 1.0 / 10000.0));
+    auto absnz = engine->mult(engine->mult(nz, nz), engine->constLike(nz, 1.0 / 10000.0));
+
+    // dropX = |nx| >= |ny| ET |nx| >= |nz|
+    auto dropX = engine->eAnd(
+        engine->compareGE(absnx, absny),
+        engine->compareGE(absnx, absnz)
+    );
+
+    // dropY = NON dropX ET |ny| >= |nz|
+    // évite les conflits si égalité
+    auto dropY_raw = engine->compareGE(absny, absnz);
+    auto dropY = engine->eAnd(engine->eNot(dropX), dropY_raw);
+
+    // dropZ = sinon
+    auto dropZ = engine->eAnd(
+        engine->eNot(dropX),
+        engine->eNot(dropY)
+    );
+
+    bootstrapCount += 3; // compareGE x3
+
+    // Si dropX : projection YZ => a=y, b=z
+    // Si dropY : projection XZ => a=x, b=z
+    // Si dropZ : projection XY => a=x, b=y
+
+    auto selectA = [&](const CiphertextCKKS& x,
+                       const CiphertextCKKS& y,
+                       const CiphertextCKKS& z) -> CiphertextCKKS
+    {
+        return engine->add(
+            engine->add(
+                engine->mult(dropX, y),
+                engine->mult(dropY, x)
+            ),
+            engine->mult(dropZ, x)
+        );
+    };
+
+    auto selectB = [&](const CiphertextCKKS& x,
+                       const CiphertextCKKS& y,
+                       const CiphertextCKKS& z) -> CiphertextCKKS
+    {
+        return engine->add(
+            engine->add(
+                engine->mult(dropX, z),
+                engine->mult(dropY, z)
+            ),
+            engine->mult(dropZ, y)
+        );
+    };
+
+    auto p1a = selectA(ax1, ay1, az1);
+    auto p1b = selectB(ax1, ay1, az1);
+
+    auto q1a = selectA(ax2, ay2, az2);
+    auto q1b = selectB(ax2, ay2, az2);
+
+    auto p2a = selectA(bx1, by1, bz1);
+    auto p2b = selectB(bx1, by1, bz1);
+
+    auto q2a = selectA(bx2, by2, bz2);
+    auto q2b = selectB(bx2, by2, bz2);
+
+    // Une seule intersection 2D, sur la projection choisie sous chiffrement
+    auto inter2D = encIntersect2D(
+        p1a, p1b,
+        q1a, q1b,
+        p2a, p2b,
+        q2a, q2b
+    );
+
+    intersectionTests++;
+
+    std::cout << "[geo] end encrypted 3D" << std::endl;
+    std::cout << "[geo] scheme switches approx = " << bootstrapCount << std::endl;
+
+    return engine->eAnd(copOK, inter2D);
+    
+}
+//stats 
+void GeometryEngine::printStats() const
+{
+    std::cout << "\n=== Geometry Engine Statistics ===" << std::endl;
+    std::cout << "Orientation computations: " << orientationComputations << std::endl;
+    std::cout << "Sign extractions: " << signExtractions << std::endl;
+    std::cout << "Intersection tests: " << intersectionTests << std::endl;
+
+    double avg = intersectionTests
+        ? static_cast<double>(bootstrapCount) / intersectionTests
+        : 0.0;
+
+    std::cout << "Bootstrap count: " << bootstrapCount
+              << " (avg " << avg << " per test)" << std::endl;
+}
 
 // ===== 3) Validation / stats =====
 
@@ -824,15 +1101,6 @@ bool GeometryEngine::validatePoints(const IntPoint& p, const IntPoint& q, const 
     return true;
 }
 
-void GeometryEngine::printStats() const {
-    std::cout << "\n=== Geometry Engine Statistics ===" << std::endl;
-    std::cout << "Orientation computations: " << orientationComputations << std::endl;
-    std::cout << "Sign extractions: " << signExtractions << std::endl;
-    std::cout << "Intersection tests: " << intersectionTests << std::endl;
-    double avg = intersectionTests ? (double)bootstrapCount / intersectionTests : 0.0;
-    std::cout << "Bootstrap count: " << bootstrapCount
-              << " (avg " << avg << " per test)" << std::endl;
-}
 // ============================================================
 // BATCHING : Détection collision + évitement d'altitude
 // ============================================================

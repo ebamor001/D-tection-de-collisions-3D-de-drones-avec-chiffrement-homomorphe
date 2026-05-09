@@ -158,6 +158,168 @@ public:
     CiphertextCKKS ge(const CiphertextCKKS& a, const CiphertextCKKS& b);
 
     void testComparePolarity();
+    //ALICE BOB PART
+    void initializeAB(const Config& cfg) {
+    config = cfg;
+
+    CCParams<CryptoContextCKKSRNS> params;
+
+    // avant batching
+    // params.SetMultiplicativeDepth(17);
+    // apres batching
+    // 17 -> 20 : marge pour le cross product 3D (+3 multiplications)
+    params.SetMultiplicativeDepth(30);
+
+    params.SetScalingModSize(50);
+    params.SetFirstModSize(60);
+    params.SetScalingTechnique(FLEXIBLEAUTO);
+    params.SetSecurityLevel(HEStd_NotSet);
+    params.SetRingDim(8192);
+
+    // avant batching
+    // params.SetBatchSize(1);                  // 1 seule valeur par ciphertext
+    // apres batching
+    // config.batchSize = 4096 (ringDim/2 = nombre max de slots)
+    // Le cout de chaque operation est IDENTIQUE que batchSize soit 1 ou 4096.
+    params.SetBatchSize(config.batchSize);
+
+    params.SetSecretKeyDist(UNIFORM_TERNARY);
+    params.SetKeySwitchTechnique(HYBRID);
+    params.SetNumLargeDigits(3);
+
+    // avant batching
+    // config.multDepth = 17;
+    // config.scaleModSize = 50;
+    // config.batchSize = 1;
+    // config.ringDim = 8192;
+    // apres batching
+    config.multDepth    = 30;
+    config.scaleModSize = 50;
+    config.ringDim      = 8192;
+
+    cc = GenCryptoContext(params);
+
+    cc->Enable(PKE);
+    cc->Enable(KEYSWITCH);
+    cc->Enable(LEVELEDSHE);
+    cc->Enable(ADVANCEDSHE);
+    cc->Enable(SCHEMESWITCH);
+
+    keys = cc->KeyGen();
+    cc->EvalMultKeyGen(keys.secretKey);
+
+    // avant batching
+    // (rien - aucune cle de rotation en mode scalaire)
+    // apres batching
+    // Cles de rotation {1,-1,2,-2,...,2048,-2048} pour rotate(), sum4(), sumAll()
+    if (config.batchSize > 1) {
+        std::vector<int32_t> rotIndices;
+        // Powers of 2 for sumAll / sum4
+        for (int32_t i = 1; i < (int32_t)config.batchSize; i *= 2) {
+            rotIndices.push_back(i);
+            rotIndices.push_back(-i);
+        }
+        // Small indices ±1..±5 required by extractSlotTo0 (protocol: slots 0-5)
+        for (int32_t i = 1; i <= 5; ++i) {
+            auto contains = [&](int32_t v) {
+                for (auto x : rotIndices) if (x == v) return true;
+                return false;
+            };
+            if (!contains(i))  rotIndices.push_back(i);
+            if (!contains(-i)) rotIndices.push_back(-i);
+        }
+        cc->EvalRotateKeyGen(keys.secretKey, rotIndices);
+        std::cout << "[CE] Rotation keys generated for "
+                  << rotIndices.size() << " indices\n";
+    }
+
+    initialized = true;
+
+    // avant batching
+    // std::cout << "CryptoEngine initialized with switching-ready context (scalar mode)\n";
+    // apres batching
+    std::cout << "CryptoEngine initialized (batch mode, "
+              << config.batchSize << " slots)\n";
+    printParameters();
+}
+
+    void setupSchemeSwitchingAB() {
+        checkInitialized();
+
+        try {
+            SchSwchParams swp;
+            swp.SetSecurityLevelCKKS(HEStd_NotSet);
+            swp.SetSecurityLevelFHEW(config.slBin);
+
+            if (config.logQ_ccLWE < 23) {
+                std::cout << "[CE] Adjusting logQ_ccLWE to 23 (minimum)\n";
+                config.logQ_ccLWE = 23;
+            }
+            swp.SetCtxtModSizeFHEWLargePrec(config.logQ_ccLWE);
+
+            // avant batching
+            // swp.SetNumSlotsCKKS(1);   // 1 seul slot par scheme switch
+            // swp.SetNumValues(1);
+            // apres batching
+            // N slots convertis en UN seul appel = gain x150
+            uint32_t numSlots = config.switchValues;
+            swp.SetNumSlotsCKKS(numSlots);
+            swp.SetNumValues(numSlots);
+
+            lweSK = cc->EvalSchemeSwitchingSetup(swp);
+            cc->EvalSchemeSwitchingKeyGen(keys, lweSK);
+            cc->EvalCKKStoFHEWPrecompute(static_cast<double>(config.scaleSign));
+
+            auto ccLWE = cc->GetBinCCForSchemeSwitch();
+            const uint32_t L = config.logQ_ccLWE;
+            auto modulusLWE = 1u << L;
+            auto beta = ccLWE->GetBeta().ConvertToInt();
+            auto pLWE = modulusLWE / (2u * beta);
+            pLWE_ = pLWE;
+
+            cc->EvalCompareSwitchPrecompute(pLWE, config.scaleSign);
+
+            switchingReady = true;
+            // avant batching
+            // std::cout << "Scheme switching setup complete (scalar mode)\n";
+            // apres batching
+            std::cout << "Scheme switching setup complete (batch mode, "
+                    << numSlots << " slots)\n";
+            std::cout << "[CE] pLWE=" << pLWE
+                    << ", scaleSign=" << config.scaleSign
+                    << ", guardGain=" << config.guardGain
+                    << ", switchSlots=" << numSlots << "\n";
+        }
+        catch (const std::exception& e) {
+            std::cerr << "Error setting up scheme switching: " << e.what() << std::endl;
+            throw;
+        }
+    }
+
+    // ===== Alice-Bob / serialized context loading =====
+
+    void loadPublicContextAB(
+        CryptoContextCKKS externalCC,
+        uint32_t batchSize,
+        uint32_t switchValues,
+        const std::string& btkData,
+        const PublicKey<DCRTPoly>& pk = nullptr
+    );
+
+    void loadRemoteContextAB(
+        CryptoContextCKKS externalCC,
+        const PublicKey<DCRTPoly>& pk,
+        uint32_t batchSize = 64,
+        uint32_t switchValues = 64
+    );
+
+    void loadContextAB(
+        CryptoContextCKKS externalCC,
+        const PublicKey<DCRTPoly>& pk,
+        const PrivateKey<DCRTPoly>& sk,
+        uint32_t batchSize = 64,
+        uint32_t switchValues = 64
+    );
     
 private:
     CryptoContextCKKS cc;
@@ -176,6 +338,7 @@ private:
     void            dbgContextTowers() const;
 
     CiphertextCKKS rawCompareZero(const CiphertextCKKS& x);
+
 };
 
 #endif // ENGINE_HPP

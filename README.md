@@ -37,7 +37,65 @@ cmake ..
 make -j$(nproc)
 ```
 
-Le binaire compilé sera disponible dans `./build/drone_collision`.
+Les binaires compilés seront disponibles dans `./build/`.
+
+Pour compiler uniquement un exécutable spécifique :
+
+```bash
+make drone_fhe -j$(nproc)       # protocole Alice/Bob
+make drone_full_fhe -j$(nproc)  # test FHE complet standalone
+```
+
+---
+
+## Protocole Alice / Bob (FHE distribué)
+
+Ce mode simule deux drones qui détectent une collision **sans jamais révéler leurs trajectoires** : Bob chiffre avec ses clés, Alice effectue le calcul FHE sur les données chiffrées.
+
+### 1. Lancer Alice (terminal 1)
+
+```bash
+python3 alice.py
+```
+
+Alice démarre un serveur sur le port **9001** et attend la connexion de Bob.
+
+### 2. Lancer Bob (terminal 2)
+
+```bash
+python3 bob.py
+```
+
+Bob génère le contexte cryptographique, se connecte à Alice, et orchestre le protocole complet.
+
+### Déroulement automatique
+
+```
+Bob  →  génère ctx + clés (pk, emk, esk, btk, swkfc)
+Bob  →  envoie les clés à Alice
+Alice → charge le contexte public de Bob
+Bob  →  chiffre son segment avec sa propre clé
+Alice → chiffre son segment avec la clé publique de Bob
+Alice → exécute DETECT_PATH (calcul FHE)
+Alice → renvoie le résultat chiffré à Bob
+Bob  →  déchiffre et affiche le résultat
+```
+
+> Les trajectoires sont définies directement dans `alice.py` (`ALICE_TRAJ`) et `bob.py` (`BOB_TRAJ`).
+
+---
+
+## Test FHE standalone (drone_full_fhe)
+
+Détection de collision FHE en un seul processus, sans réseau.
+
+```bash
+# Avec les fichiers par défaut (data/cryptroute1.txt et data/cryptroute2.txt)
+./build/drone_full_fhe
+
+# Avec des fichiers personnalisés
+./build/drone_full_fhe --path1 data/col1.txt --path2 data/col2_overlap.txt
+```
 
 ---
 

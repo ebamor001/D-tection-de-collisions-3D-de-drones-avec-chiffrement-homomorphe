@@ -57,7 +57,10 @@ public:
     std::vector<double> batchCheckIntersection3D(
         const Segment &mySeg,
         const std::vector<Segment> &neighbors);
-
+    //version Alice Bob
+    CiphertextCKKS checkSegmentIntersection3DEncryptedAB(
+        const CiphertextCKKS &ctAlice,
+        const CiphertextCKKS &ctBob);
     // ===== BATCHING : Évitement d'altitude =====
     CiphertextCKKS computeDistancesBatchTemporal(
         const Trajectory3D &trajA,
