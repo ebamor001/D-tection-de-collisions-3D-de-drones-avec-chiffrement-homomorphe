@@ -6,133 +6,66 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background: #ffffff;
-      color: #0f172a;
+      background: #ffffff; color: #0f172a;
       font-family: 'Courier New', monospace;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 20px;
+      min-height: 100vh; display: flex; flex-direction: column;
+      align-items: center; padding: 20px;
     }
-    h1 {
-      font-size: 1.4rem;
-      color: #0ea5e9;
-      margin-bottom: 4px;
-      letter-spacing: 3px;
-      text-transform: uppercase;
-    }
-    .subtitle {
-      font-size: 0.72rem;
-      color: #94a3b8;
-      margin-bottom: 16px;
-      letter-spacing: 1px;
-    }
+    h1 { font-size:1.4rem; color:#0ea5e9; margin-bottom:4px; letter-spacing:3px; text-transform:uppercase; }
+    .subtitle { font-size:0.72rem; color:#94a3b8; margin-bottom:16px; letter-spacing:1px; }
     #alert {
-      display: none;
-      background: #ef4444;
-      color: white;
-      font-size: 1rem;
-      font-weight: bold;
-      padding: 10px 24px;
-      border-radius: 6px;
-      margin-bottom: 14px;
-      text-align: center;
-      animation: pulse 0.8s ease-in-out infinite alternate;
-      width: 100%;
-      max-width: 760px;
+      display:none; background:#ef4444; color:white; font-size:1rem; font-weight:bold;
+      padding:10px 24px; border-radius:6px; margin-bottom:14px; text-align:center;
+      animation:pulse .8s ease-in-out infinite alternate; width:100%; max-width:760px;
     }
-    @keyframes pulse {
-      from { opacity: 1; transform: scale(1); }
-      to   { opacity: 0.85; transform: scale(1.01); }
-    }
+    @keyframes pulse { from{opacity:1;transform:scale(1)} to{opacity:.85;transform:scale(1.01)} }
     .scene-wrapper {
-      width: 760px;
-      height: 480px;
-      border: 1px solid #e2e8f0;
-      border-radius: 12px;
-      overflow: hidden;
-      background: #f8fafc;
-      position: relative;
+      width:760px; height:480px; border:1px solid #e2e8f0; border-radius:12px;
+      overflow:hidden; background:#f8fafc; position:relative;
     }
-    #three-canvas { width: 100%; height: 100%; display: block; }
-    .hint {
-      position: absolute;
-      bottom: 10px;
-      right: 14px;
-      font-size: 0.65rem;
-      color: #94a3b8;
-      pointer-events: none;
+    #three-canvas { width:100%; height:100%; display:block; }
+    .hint { position:absolute; bottom:10px; right:14px; font-size:.65rem; color:#94a3b8; pointer-events:none; }
+    #waiting-overlay {
+      position:absolute; inset:0; background:rgba(248,250,252,.92);
+      display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;
+      font-size:.85rem; color:#64748b;
     }
-    .info-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin-top: 14px;
-      width: 760px;
+    #waiting-overlay .spin {
+      width:24px; height:24px; border:3px solid #e2e8f0; border-top-color:#0ea5e9;
+      border-radius:50%; animation:sp .8s linear infinite;
     }
-    .card {
-      background: #f1f5f9;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      padding: 12px 16px;
-    }
-    .card-title {
-      font-size: 0.65rem;
-      color: #94a3b8;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-      margin-bottom: 7px;
-    }
-    .card-val { font-size: 1.15rem; font-weight: bold; }
-    .alice  { color: #0ea5e9; }
-    .bob    { color: #7c3aed; }
-    .ok     { color: #059669; }
-    .warn   { color: #ef4444; }
-    .muted  { color: #64748b; font-size: 0.82rem; margin-top: 3px; }
-    .progress-bar {
-      height: 3px;
-      background: #e2e8f0;
-      border-radius: 2px;
-      margin-top: 8px;
-      overflow: hidden;
-    }
-    .progress-fill       { height: 100%; background: #0ea5e9; transition: width 0.5s ease; }
-    .progress-fill.bob-f { background: #7c3aed; }
-    #fhe-status {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      margin-top: 10px;
-      font-size: 0.78rem;
-      color: #64748b;
-    }
-    #fhe-dot {
-      width: 7px; height: 7px;
-      border-radius: 50%;
-      background: #cbd5e1;
-      flex-shrink: 0;
-    }
-    #fhe-dot.running { background: #f59e0b; animation: blink 1s linear infinite; }
-    #fhe-dot.done    { background: #059669; }
-    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
-    footer {
-      margin-top: 16px;
-      font-size: 0.65rem;
-      color: #cbd5e1;
-      letter-spacing: 0.5px;
-    }
+    @keyframes sp { to{transform:rotate(360deg)} }
+    .info-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; width:760px; }
+    .card { background:#f1f5f9; border:1px solid #e2e8f0; border-radius:8px; padding:12px 16px; }
+    .card-title { font-size:.65rem; color:#94a3b8; text-transform:uppercase; letter-spacing:1.5px; margin-bottom:7px; }
+    .card-val { font-size:1.15rem; font-weight:bold; }
+    .alice{color:#0ea5e9} .bob{color:#7c3aed} .ok{color:#059669} .warn{color:#ef4444}
+    .muted { color:#64748b; font-size:.82rem; margin-top:3px; }
+    .progress-bar { height:3px; background:#e2e8f0; border-radius:2px; margin-top:8px; overflow:hidden; }
+    .progress-fill       { height:100%; background:#0ea5e9; transition:width .5s ease; }
+    .progress-fill.bob-f { background:#7c3aed; }
+    #fhe-status { display:flex; align-items:center; gap:7px; margin-top:10px; font-size:.78rem; color:#64748b; }
+    #fhe-dot { width:7px; height:7px; border-radius:50%; background:#cbd5e1; flex-shrink:0; }
+    #fhe-dot.running { background:#f59e0b; animation:blink 1s linear infinite; }
+    #fhe-dot.done    { background:#059669; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.2} }
+    footer { margin-top:16px; font-size:.65rem; color:#cbd5e1; letter-spacing:.5px; }
   </style>
 </head>
 <body>
 
 <h1>Drone HE — Suivi 3D temps réel</h1>
-<p class="subtitle">Détection de collision chiffrée (FHE) · Alice &amp; Bob · 15 segments</p>
+<p class="subtitle" id="subtitle">Détection de collision chiffrée (FHE) · Alice &amp; Bob · en attente…</p>
 
 <div id="alert">⚠ COLLISION DÉTECTÉE — CHANGER D'ALTITUDE</div>
 
 <div class="scene-wrapper">
   <canvas id="three-canvas"></canvas>
+  <div id="waiting-overlay">
+    <div class="spin"></div>
+    <span>En attente de la simulation…</span>
+    <span style="font-size:.7rem">Lancez server.py, alice.py puis bob.py</span>
+  </div>
   <div class="hint">🖱 Clic + glisser pour tourner · Molette pour zoomer</div>
 </div>
 
@@ -140,18 +73,18 @@
   <div class="card">
     <div class="card-title">Alice (Drone 1)</div>
     <div class="card-val alice" id="alice-pos">—</div>
-    <div class="muted" id="alice-seg">segment 0/15</div>
+    <div class="muted" id="alice-seg">—</div>
     <div class="progress-bar"><div class="progress-fill" id="alice-bar" style="width:0%"></div></div>
   </div>
   <div class="card">
     <div class="card-title">Bob (Drone 2)</div>
     <div class="card-val bob" id="bob-pos">—</div>
-    <div class="muted" id="bob-seg">segment 0/15</div>
+    <div class="muted" id="bob-seg">—</div>
     <div class="progress-bar"><div class="progress-fill bob-f" id="bob-bar" style="width:0%"></div></div>
   </div>
   <div class="card">
     <div class="card-title">Dernier calcul FHE</div>
-    <div class="card-val ok" id="result-val">En attente...</div>
+    <div class="card-val ok" id="result-val">En attente…</div>
     <div class="muted" id="fhe-time">—</div>
     <div id="fhe-status">
       <div id="fhe-dot"></div>
@@ -170,26 +103,34 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const ALICE_TRAJ = [
-  [0,50,30],[6,54,30],[13,58,30],[20,61,30],[26,64,30],
-  [33,67,30],[40,69,30],[46,69,30],[53,69,30],[60,69,30],
-  [66,67,30],[73,64,30],[80,61,30],[86,58,30],[93,54,30],[100,50,30]
-];
-const BOB_TRAJ = [
-  [100,0,30],[98,6,30],[95,13,30],[90,20,30],[83,26,30],
-  [75,33,30],[65,40,30],[55,46,30],[44,53,30],[34,60,30],
-  [25,66,30],[16,73,30],[9,80,30],[4,86,30],[1,93,30],[0,100,30]
-];
+// ══════════════════════════════════════════════════════════════════════════════
+// CORRECTION : trajectoires dynamiques — plus hardcodées à 16 points / 15 seg
+// Elles sont lues depuis drone_state.json (champs traj_alice / traj_bob)
+// écrits par bob.py à chaque mise à jour.
+// ══════════════════════════════════════════════════════════════════════════════
+let ALICE_TRAJ   = null;
+let BOB_TRAJ     = null;
+let ghostReady   = false;
+let sceneCenter  = { x: 0, y: 0, z: 0 };   // recalculé après réception des traj
 
 function toScene(x, y, z) {
-  return new THREE.Vector3(x - 50, z - 30, -(y - 50));
+  return new THREE.Vector3(x - sceneCenter.x, z - sceneCenter.y, -(y - sceneCenter.z));
+}
+
+function computeCenter(ta, tb) {
+  const all = [...ta, ...tb];
+  const xs  = all.map(p => p[0]), ys = all.map(p => p[1]), zs = all.map(p => p[2]);
+  sceneCenter = {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: (Math.min(...zs) + Math.max(...zs)) / 2,
+    z: (Math.min(...ys) + Math.max(...ys)) / 2,
+  };
 }
 
 // ── Renderer ──────────────────────────────────────────────────────────────────
 const canvas  = document.getElementById('three-canvas');
 const wrapper = canvas.parentElement;
-const W = wrapper.clientWidth  || 760;
-const H = wrapper.clientHeight || 480;
+const W = wrapper.clientWidth || 760, H = wrapper.clientHeight || 480;
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setSize(W, H);
@@ -203,38 +144,42 @@ scene.add(new THREE.AmbientLight(0xffffff, 0.8));
 const dirLight = new THREE.DirectionalLight(0xffffff, 0.5);
 dirLight.position.set(50, 80, 50);
 scene.add(dirLight);
+scene.add(new THREE.GridHelper(120, 12, 0xdde1e7, 0xe8ecf0));
+scene.add(new THREE.AxesHelper(30));
 
-// Grille
-scene.add(new THREE.GridHelper(100, 10, 0xdde1e7, 0xe8ecf0));
+// ── Lignes fantômes (reconstruites dynamiquement) ─────────────────────────────
+let aliceGhostLine = null, bobGhostLine = null;
 
-// Axes
-scene.add(new THREE.AxesHelper(55));
-
-// ── Trajectoires fantômes ─────────────────────────────────────────────────────
 function makeLine(traj, color, opacity) {
-  const pts = traj.map(([x,y,z]) => toScene(x, y, z));
+  const pts = traj.map(([x, y, z]) => toScene(x, y, z));
   const geo  = new THREE.BufferGeometry().setFromPoints(pts);
   const mat  = new THREE.LineBasicMaterial({ color, opacity, transparent: true });
   return new THREE.Line(geo, mat);
 }
-scene.add(makeLine(ALICE_TRAJ, 0x0ea5e9, 0.2));
-scene.add(makeLine(BOB_TRAJ,   0x7c3aed, 0.2));
+
+function buildGhostLines() {
+  if (aliceGhostLine) scene.remove(aliceGhostLine);
+  if (bobGhostLine)   scene.remove(bobGhostLine);
+  aliceGhostLine = makeLine(ALICE_TRAJ, 0x0ea5e9, 0.25);
+  bobGhostLine   = makeLine(BOB_TRAJ,   0x7c3aed, 0.25);
+  scene.add(aliceGhostLine);
+  scene.add(bobGhostLine);
+  ghostReady = true;
+}
 
 // ── Trainées dynamiques ───────────────────────────────────────────────────────
 function makeTrail(color) {
-  const geo  = new THREE.BufferGeometry();
-  const mat  = new THREE.LineBasicMaterial({ color });
-  const line = new THREE.Line(geo, mat);
-  scene.add(line);
-  return line;
+  const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color }));
+  scene.add(line); return line;
 }
 const aliceTrail = makeTrail(0x0ea5e9);
 const bobTrail   = makeTrail(0x7c3aed);
 
 function updateTrail(line, traj, upTo) {
-  if (upTo < 1) return;
+  // CORRECTION : garde contre traj null et index hors limites
+  if (!traj || traj.length < 2 || upTo < 1) return;
   const pts = [];
-  for (let i = 0; i <= upTo && i < traj.length; i++)
+  for (let i = 0; i <= Math.min(upTo, traj.length - 1); i++)
     pts.push(toScene(...traj[i]));
   line.geometry.dispose();
   line.geometry = new THREE.BufferGeometry().setFromPoints(pts);
@@ -242,34 +187,31 @@ function updateTrail(line, traj, upTo) {
 
 // ── Drones ────────────────────────────────────────────────────────────────────
 function makeDrone(color) {
-  const group = new THREE.Group();
-  const body  = new THREE.Mesh(
+  const g    = new THREE.Group();
+  const body = new THREE.Mesh(
     new THREE.SphereGeometry(2.5, 16, 16),
     new THREE.MeshPhongMaterial({ color, emissive: color, emissiveIntensity: 0.25 })
   );
-  group.add(body);
+  g.add(body);
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(4, 0.4, 8, 32),
     new THREE.MeshBasicMaterial({ color, opacity: 0.5, transparent: true })
   );
   ring.rotation.x = Math.PI / 2;
-  group.add(ring);
-  scene.add(group);
-  return group;
+  g.add(ring);
+  scene.add(g); return g;
 }
 const aliceDrone = makeDrone(0x0ea5e9);
 const bobDrone   = makeDrone(0x7c3aed);
-aliceDrone.position.copy(toScene(...ALICE_TRAJ[0]));
-bobDrone.position.copy(toScene(...BOB_TRAJ[0]));
 
 // ── Halo collision ────────────────────────────────────────────────────────────
-const haloMat  = new THREE.MeshBasicMaterial({ color: 0xef4444, opacity: 0, transparent: true, wireframe: true });
-const haloMesh = new THREE.Mesh(new THREE.SphereGeometry(10, 12, 12), haloMat);
+const haloMat  = new THREE.MeshBasicMaterial({ color:0xef4444, opacity:0, transparent:true, wireframe:true });
+const haloMesh = new THREE.Mesh(new THREE.SphereGeometry(10,12,12), haloMat);
 scene.add(haloMesh);
 
-// ── Caméra orbitale manuelle ──────────────────────────────────────────────────
+// ── Caméra orbitale ───────────────────────────────────────────────────────────
 let isDragging = false, lastX = 0, lastY = 0;
-let theta = 0.8, phi = 0.55, radius = 160;
+let theta = 0.8, phi = 0.55, radius = 60;
 
 function updateCamera() {
   camera.position.set(
@@ -277,44 +219,41 @@ function updateCamera() {
     radius * Math.cos(phi),
     radius * Math.sin(phi) * Math.cos(theta)
   );
-  camera.lookAt(0, 5, 0);
+  camera.lookAt(0, 2, 0);
 }
 updateCamera();
 
-canvas.addEventListener('mousedown', e => { isDragging = true; lastX = e.clientX; lastY = e.clientY; });
-window.addEventListener('mouseup',   () => { isDragging = false; });
+canvas.addEventListener('mousedown', e => { isDragging=true; lastX=e.clientX; lastY=e.clientY; });
+window.addEventListener('mouseup',   () => { isDragging=false; });
 window.addEventListener('mousemove', e => {
   if (!isDragging) return;
-  theta -= (e.clientX - lastX) * 0.008;
-  phi    = Math.max(0.1, Math.min(1.4, phi - (e.clientY - lastY) * 0.008));
-  lastX  = e.clientX; lastY = e.clientY;
-  updateCamera();
+  theta -= (e.clientX-lastX)*.008;
+  phi    = Math.max(.1, Math.min(1.4, phi-(e.clientY-lastY)*.008));
+  lastX=e.clientX; lastY=e.clientY; updateCamera();
 });
 canvas.addEventListener('wheel', e => {
-  radius = Math.max(50, Math.min(350, radius + e.deltaY * 0.25));
-  updateCamera();
-  e.preventDefault();
-}, { passive: false });
+  radius = Math.max(10, Math.min(350, radius + e.deltaY*.25));
+  updateCamera(); e.preventDefault();
+}, { passive:false });
 
 // ── Animation ─────────────────────────────────────────────────────────────────
 let collisionActive = false;
-
 (function animate() {
   requestAnimationFrame(animate);
-  aliceDrone.children[1].rotation.z += 0.025;
-  bobDrone.children[1].rotation.z   -= 0.025;
+  aliceDrone.children[1].rotation.z += .025;
+  bobDrone.children[1].rotation.z   -= .025;
   if (collisionActive) {
-    const s = 1 + 0.25 * Math.sin(Date.now() * 0.006);
+    const s = 1 + .25*Math.sin(Date.now()*.006);
     haloMesh.scale.setScalar(s);
-    haloMat.opacity = 0.25 + 0.15 * Math.sin(Date.now() * 0.006);
-  } else {
-    haloMat.opacity = 0;
-  }
+    haloMat.opacity = .25 + .15*Math.sin(Date.now()*.006);
+  } else { haloMat.opacity = 0; }
   renderer.render(scene, camera);
 })();
 
 // ── Mise à jour scène ─────────────────────────────────────────────────────────
 function updateScene(state) {
+  if (!ALICE_TRAJ || !BOB_TRAJ || !ghostReady) return;
+
   const posA = state.alice?.pos ?? ALICE_TRAJ[0];
   const posB = state.bob?.pos   ?? BOB_TRAJ[0];
   const segA = state.alice?.seg ?? 0;
@@ -327,9 +266,7 @@ function updateScene(state) {
 
   collisionActive = !!state.collision;
   if (collisionActive) {
-    const mid = new THREE.Vector3().addVectors(
-      toScene(...posA), toScene(...posB)
-    ).multiplyScalar(0.5);
+    const mid = new THREE.Vector3().addVectors(toScene(...posA), toScene(...posB)).multiplyScalar(.5);
     haloMesh.position.copy(mid);
     const red = new THREE.Color(0xef4444);
     aliceDrone.children[0].material.color.copy(red);
@@ -344,27 +281,65 @@ function updateScene(state) {
   }
 }
 
-// ── UI ────────────────────────────────────────────────────────────────────────
+// ── UI principale ─────────────────────────────────────────────────────────────
 function updateUI(state) {
+  // CORRECTION : mise à jour des trajectoires depuis l'état JSON de bob.py
+  // (plus de trajectoires hardcodées côté HTML)
+  if (state.traj_alice && state.traj_bob) {
+    const newStr = JSON.stringify(state.traj_alice);
+    const oldStr = ALICE_TRAJ ? JSON.stringify(ALICE_TRAJ) : null;
+
+    if (newStr !== oldStr) {
+      ALICE_TRAJ = state.traj_alice;
+      BOB_TRAJ   = state.traj_bob;
+
+      // Recentrer la scène sur les trajectoires réelles
+      computeCenter(ALICE_TRAJ, BOB_TRAJ);
+      buildGhostLines();
+
+      // Adapter le rayon de la caméra à l'envergure des trajectoires
+      const allPts  = [...ALICE_TRAJ, ...BOB_TRAJ].map(([x,y,z]) => toScene(x,y,z));
+      const maxDist = Math.max(...allPts.map(p => Math.sqrt(p.x*p.x+p.y*p.y+p.z*p.z)));
+      radius = Math.max(20, maxDist * 3.5);
+      updateCamera();
+
+      // Sous-titre : nombre réel de segments (dynamique, pas "15" en dur)
+      const n = state.alice?.total ?? (ALICE_TRAJ.length - 1);
+      document.getElementById('subtitle').textContent =
+        `Détection de collision chiffrée (FHE) · Alice & Bob · ${n} segment${n > 1 ? 's' : ''}`;
+
+      // Masquer l'overlay d'attente
+      document.getElementById('waiting-overlay').style.display = 'none';
+    }
+  }
+
+  if (!ALICE_TRAJ || !BOB_TRAJ) return;
+
   updateScene(state);
 
+  // Alerte
   const alertEl = document.getElementById('alert');
   alertEl.style.display = state.collision ? 'block' : 'none';
   if (state.collision)
     alertEl.textContent = state.collision_msg || '⚠ COLLISION DÉTECTÉE — CHANGER D\'ALTITUDE';
 
-  const posA = state.alice?.pos ?? [0,0,0];
-  const posB = state.bob?.pos   ?? [0,0,0];
+  // Positions
+  const posA = state.alice?.pos ?? ALICE_TRAJ[0];
+  const posB = state.bob?.pos   ?? BOB_TRAJ[0];
   document.getElementById('alice-pos').textContent = `(${posA[0]}, ${posA[1]}, ${posA[2]})`;
   document.getElementById('bob-pos').textContent   = `(${posB[0]}, ${posB[1]}, ${posB[2]})`;
 
-  const segA = state.alice?.seg ?? 0, totA = state.alice?.total ?? 15;
-  const segB = state.bob?.seg   ?? 0, totB = state.bob?.total   ?? 15;
+  // Segments & barres — total lu depuis l'état (dynamique)
+  const segA = state.alice?.seg   ?? 0;
+  const totA = state.alice?.total ?? (ALICE_TRAJ.length - 1);
+  const segB = state.bob?.seg     ?? 0;
+  const totB = state.bob?.total   ?? (BOB_TRAJ.length - 1);
   document.getElementById('alice-seg').textContent = `segment ${segA}/${totA}`;
   document.getElementById('bob-seg').textContent   = `segment ${segB}/${totB}`;
-  document.getElementById('alice-bar').style.width = `${(segA/totA)*100}%`;
-  document.getElementById('bob-bar').style.width   = `${(segB/totB)*100}%`;
+  document.getElementById('alice-bar').style.width = `${totA > 0 ? (segA/totA)*100 : 0}%`;
+  document.getElementById('bob-bar').style.width   = `${totB > 0 ? (segB/totB)*100 : 0}%`;
 
+  // Résultat
   const rv = document.getElementById('result-val');
   rv.textContent = state.collision ? '⚠ COLLISION' : '✓ PAS DE COLLISION';
   rv.className   = 'card-val ' + (state.collision ? 'warn' : 'ok');
@@ -375,25 +350,30 @@ function updateUI(state) {
   const dot = document.getElementById('fhe-dot');
   dot.className = state.fhe_running ? 'running' : 'done';
   document.getElementById('fhe-label').textContent =
-    state.fhe_running ? 'Calcul FHE en cours...' : 'Calcul terminé';
+    state.fhe_running ? 'Calcul FHE en cours…' : 'Calcul terminé';
 
-  document.getElementById('ss-val').textContent      = state.scheme_switches ?? '—';
-  document.getElementById('total-time').textContent  =
+  document.getElementById('ss-val').textContent     = state.scheme_switches ?? '—';
+  document.getElementById('total-time').textContent =
     state.fhe_time_ms ? `${(state.fhe_time_ms/1000).toFixed(1)} s` : '—';
-  document.getElementById('sim-status').textContent  =
-    state.finished ? 'Simulation terminée' : `Seg Alice: ${segA} | Bob: ${segB}`;
+  document.getElementById('sim-status').textContent =
+    state.finished
+      ? 'Simulation terminée ✓'
+      : `Alice: ${segA}/${totA} | Bob: ${segB}/${totB}`;
 }
 
-// ── Polling ───────────────────────────────────────────────────────────────────
-updateScene({ alice:{pos:ALICE_TRAJ[0],seg:0,total:15}, bob:{pos:BOB_TRAJ[0],seg:0,total:15}, collision:false });
-
+// ── Polling toutes les 3 s ────────────────────────────────────────────────────
+// CORRECTION : pas d'updateScene() à l'init (ALICE_TRAJ null jusqu'au 1er poll)
 async function poll() {
   try {
     const r = await fetch('http://localhost:8765/api/drone_status',
       { signal: AbortSignal.timeout(3000) });
     if (r.ok) updateUI(await r.json());
-  } catch(e) { console.warn('Serveur non joignable:', e.message); }
+    // 404 = simulation pas encore démarrée → overlay reste visible
+  } catch(e) {
+    console.warn('Serveur non joignable (server.py lancé ?):', e.message);
+  }
 }
+
 poll();
 setInterval(poll, 3000);
 </script>
