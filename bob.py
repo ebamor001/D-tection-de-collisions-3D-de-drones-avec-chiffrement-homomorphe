@@ -243,7 +243,8 @@ def main():
         write_state({
             "alice": {"pos": list(ALICE_TRAJ[-1]), "seg": n, "total": len(ALICE_TRAJ) - 1},
             "bob":   {"pos": list(BOB_TRAJ[-1]),   "seg": n, "total": n},
-            "collision": False, "collision_msg": "",
+            "collision": collision,
+            "collision_msg": "⚠ COLLISION DETECTEE" if collision else "",
             "fhe_running": False, "fhe_time_ms": 0, "scheme_switches": 0,
             "finished": True,
             "traj_alice": list(ALICE_TRAJ), "traj_bob": list(BOB_TRAJ),

@@ -32,7 +32,7 @@ python3 server.py
 Ouvrir dans le navigateur après avoir lancé les 4 terminaux :
 
 ```
-http://localhost:8765/web/live.html
+http://localhost:8765/live.html
 ```
 
 ---
@@ -43,5 +43,5 @@ http://localhost:8765/web/live.html
 1. alice.py   → génère le contexte FHE et attend Bob
 2. bob.py     → se connecte à Alice et chiffre ses segments
 3. server.py  → sert la page web
-4. navigateur → http://localhost:8765/web/live.html
+4. navigateur → http://localhost:8765/live.html
 ```
